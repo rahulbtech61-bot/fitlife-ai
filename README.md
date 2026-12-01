@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+﻿# FitLife AI | Personal Wellness Planner
 
-## Getting Started
+A full-stack personal wellness application for fitness, nutrition and daily health tracking.
 
-First, run the development server:
+**Powered by FitBytes.ai**
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Features
+- User registration and login
+- Profile management
+- BMI and body analysis
+- Calorie and nutrition tracking
+- Vegetarian and non-vegetarian diet plans
+- Gym and exercise section
+- Skin care and hair care routines
+- Water intake, sleep and steps tracking
+- Weight progress tracking
+- Weekly and monthly reports
+- PDF generation
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Tech Stack
+Frontend: Next.js, React, TypeScript, Tailwind CSS, Recharts
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Backend: Node.js, Express.js, TypeScript, MySQL, JWT, bcryptjs
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Setup
 
-## Learn More
+Requirements: Node.js, npm and MySQL Server.
 
-To learn more about Next.js, take a look at the following resources:
+### Backend
+1. Run `cd backend`
+2. Run `npm install`
+3. Create `.env` using `.env.example` and configure your MySQL credentials.
+4. Run `npm run dev`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Frontend
+1. Open another terminal.
+2. Run `cd frontend`
+3. Run `npm install`
+4. Run `npm run dev`
+5. Open http://localhost:3000
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Backend URL: http://localhost:5000
 
-## Deploy on Vercel
+Never upload real environment credentials or secrets.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project Status
+Actively under development.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**Brand: FitBytes.ai**
