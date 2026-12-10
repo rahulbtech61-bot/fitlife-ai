@@ -13,6 +13,10 @@ const OTP_EXPIRY_MINUTES = 10;
 const OTP_RESEND_SECONDS = 60;
 const MAX_OTP_ATTEMPTS = 5;
 
+// ============================================
+// INTERFACES
+// ============================================
+
 interface PendingSignup extends RowDataPacket {
   id: number;
   name: string;
@@ -25,6 +29,10 @@ interface PendingSignup extends RowDataPacket {
   seconds_since_sent?: number;
 }
 
+// ============================================
+// JWT TOKEN
+// ============================================
+
 function createToken(userId: number) {
   const secret = process.env.JWT_SECRET;
 
@@ -36,6 +44,10 @@ function createToken(userId: number) {
     expiresIn: "7d",
   });
 }
+
+// ============================================
+// SAFE HTML TEXT
+// ============================================
 
 function safeText(value: string) {
   return value.replace(/[&<>"']/g, (char) => {
@@ -51,60 +63,119 @@ function safeText(value: string) {
   });
 }
 
-// RESEND EMAIL SERVICE
-async function sendResendEmail(
+// ============================================
+// GOOGLE APPS SCRIPT EMAIL SERVICE
+// ============================================
+
+async function sendGoogleAppsScriptEmail(
   email: string,
   subject: string,
   text: string,
   html: string
 ) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.RESEND_FROM_EMAIL;
+  const scriptUrl = process.env.GOOGLE_APPS_SCRIPT_URL;
+  const secret = process.env.GOOGLE_APPS_SCRIPT_SECRET;
 
-  if (!apiKey || !fromEmail) {
-    throw new Error("Resend email configuration is missing");
-  }
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: fromEmail,
-      to: [email],
-      subject,
-      text,
-      html,
-    }),
-  });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    console.error("Resend API error:", result);
-
+  if (!scriptUrl || !secret) {
     throw new Error(
-      result.message || `Resend failed: ${response.status}`
+      "Google Apps Script email configuration is missing"
     );
   }
 
-  return result;
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(scriptUrl)) {
+    throw new Error("Invalid Google Apps Script Web App URL");
+  }
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 30000);
+
+  try {
+    const response = await fetch(scriptUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        secret,
+        to: email,
+        subject,
+        text,
+        html,
+      }),
+      signal: controller.signal,
+      redirect: "follow",
+    });
+
+    const responseText = await response.text();
+
+    let result: {
+      success?: boolean;
+      message?: string;
+    };
+
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      console.error(
+        "Google Apps Script invalid response:",
+        responseText.slice(0, 500)
+      );
+
+      throw new Error(
+        "Google Apps Script returned an invalid response"
+      );
+    }
+
+    if (!response.ok || result.success !== true) {
+      console.error("Google Apps Script email error:", result);
+
+      throw new Error(
+        result.message ||
+          `Email request failed with status ${response.status}`
+      );
+    }
+
+    return result;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === "AbortError"
+    ) {
+      throw new Error(
+        "Google Apps Script email request timed out"
+      );
+    }
+
+    console.error("Google email service error:", error);
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
+// ============================================
 // COMMON EMAIL DESIGN
+// ============================================
+
 function emailLayout(content: string) {
   return `
     <div style="margin:0;padding:30px 12px;background:#090909;font-family:Arial,sans-serif;color:#ffffff;">
       <div style="max-width:560px;margin:auto;background:#141414;border:1px solid #292929;border-radius:18px;overflow:hidden;">
+
         <div style="padding:28px;text-align:center;background:#101010;">
+
           <div style="display:inline-block;padding:10px 18px;border-radius:12px;background:#A3FF12;color:#090909;font-size:23px;font-weight:800;">
             FitLife AI
           </div>
+
           <p style="color:#A3FF12;font-size:11px;letter-spacing:3px;font-weight:bold;">
             POWERED BY FITBYTES.AI
           </p>
+
         </div>
 
         <div style="padding:30px 26px;">
@@ -114,12 +185,16 @@ function emailLayout(content: string) {
         <div style="padding:18px;text-align:center;border-top:1px solid #292929;color:#888;font-size:12px;">
           FitLife AI · Powered by FitBytes.ai
         </div>
+
       </div>
     </div>
   `;
 }
 
-// SEND SIGNUP OTP
+// ============================================
+// SEND SIGNUP OTP EMAIL
+// ============================================
+
 async function sendOtpEmail(
   email: string,
   name: string,
@@ -127,9 +202,10 @@ async function sendOtpEmail(
 ) {
   const safeName = safeText(name);
 
-  await sendResendEmail(
+  await sendGoogleAppsScriptEmail(
     email,
     "Your FitLife AI verification code",
+
     `Hello ${name},
 
 Your verification OTP is ${otp}.
@@ -137,29 +213,39 @@ Your verification OTP is ${otp}.
 This code expires in ${OTP_EXPIRY_MINUTES} minutes.
 
 FitLife AI | Powered by FitBytes.ai`,
+
     emailLayout(`
-      <h2 style="color:#A3FF12;text-align:center;">Email Verification</h2>
+      <h2 style="color:#A3FF12;text-align:center;">
+        Email Verification
+      </h2>
 
       <p>Hello ${safeName},</p>
 
       <p>Use this code to verify your email address:</p>
 
       <div style="background:#202020;padding:20px;text-align:center;border-radius:12px;">
+
         <h1 style="color:#A3FF12;letter-spacing:9px;font-size:34px;">
           ${otp}
         </h1>
+
       </div>
 
       <p style="color:#bbbbbb;">
         This code expires in ${OTP_EXPIRY_MINUTES} minutes.
       </p>
 
-      <p style="color:#888;">If you did not request this code, ignore this email.</p>
+      <p style="color:#888;">
+        If you did not request this code, ignore this email.
+      </p>
     `)
   );
 }
 
+// ============================================
 // SEND WELCOME EMAIL
+// ============================================
+
 async function sendWelcomeEmail(
   email: string,
   name: string
@@ -170,9 +256,10 @@ async function sendWelcomeEmail(
     process.env.FRONTEND_URL || "http://localhost:3000"
   ).replace(/\/$/, "");
 
-  await sendResendEmail(
+  await sendGoogleAppsScriptEmail(
     email,
-    "Congratulations! Welcome to FitLife AI 🎉",
+    "Congratulations! Welcome to FitLife AI",
+
     `Hi ${name},
 
 Congratulations! Your FitLife AI account has been created successfully and your email is verified.
@@ -186,8 +273,10 @@ Thank you for joining FitLife AI.
 ${frontendUrl}
 
 FitLife AI | Powered by FitBytes.ai`,
+
     emailLayout(`
       <div style="text-align:center;">
+
         <div style="width:64px;height:64px;line-height:64px;margin:auto;border-radius:50%;background:#1b260e;border:1px solid #A3FF1260;color:#A3FF12;font-size:32px;">
           ✓
         </div>
@@ -195,13 +284,16 @@ FitLife AI | Powered by FitBytes.ai`,
         <h1 style="color:#A3FF12;font-size:28px;">
           Congratulations!
         </h1>
+
       </div>
 
       <p>Hi ${safeName},</p>
 
       <p style="color:#dddddd;line-height:1.7;">
         Your email has been verified and your
-        <strong style="color:#A3FF12;">FitLife AI account is ready!</strong>
+        <strong style="color:#A3FF12;">
+          FitLife AI account is ready!
+        </strong>
       </p>
 
       <p style="color:#bbbbbb;line-height:1.7;">
@@ -209,23 +301,33 @@ FitLife AI | Powered by FitBytes.ai`,
       </p>
 
       <div style="padding:18px;border-radius:12px;background:#202020;border:1px solid #303030;">
-        <p style="color:#A3FF12;font-weight:bold;">Your next step</p>
+
+        <p style="color:#A3FF12;font-weight:bold;">
+          Your next step
+        </p>
+
         <p style="color:#dddddd;line-height:1.6;">
           Add your age, height, weight, activity level and fitness goals.
         </p>
+
       </div>
 
       <p style="text-align:center;margin-top:28px;">
+
         <a href="${frontendUrl}"
           style="display:inline-block;padding:14px 25px;border-radius:10px;background:#A3FF12;color:#090909;text-decoration:none;font-weight:bold;">
           Open FitLife AI
         </a>
+
       </p>
     `)
   );
 }
 
-// SEND PASSWORD RESET OTP
+// ============================================
+// SEND PASSWORD RESET OTP EMAIL
+// ============================================
+
 async function sendPasswordResetEmail(
   email: string,
   name: string,
@@ -233,9 +335,10 @@ async function sendPasswordResetEmail(
 ) {
   const safeName = safeText(name);
 
-  await sendResendEmail(
+  await sendGoogleAppsScriptEmail(
     email,
     "FitLife AI Password Reset OTP",
+
     `Hello ${name},
 
 Your password reset OTP is ${otp}.
@@ -245,29 +348,39 @@ This code expires in ${OTP_EXPIRY_MINUTES} minutes.
 If you did not request this, ignore this email.
 
 FitLife AI | Powered by FitBytes.ai`,
+
     emailLayout(`
-      <h2 style="color:#A3FF12;text-align:center;">Password Reset</h2>
+      <h2 style="color:#A3FF12;text-align:center;">
+        Password Reset
+      </h2>
 
       <p>Hello ${safeName},</p>
 
       <p>Use this OTP to reset your password:</p>
 
       <div style="background:#202020;padding:20px;text-align:center;border-radius:12px;">
+
         <h1 style="color:#A3FF12;letter-spacing:9px;font-size:34px;">
           ${otp}
         </h1>
+
       </div>
 
       <p style="color:#bbbbbb;">
         This code expires in ${OTP_EXPIRY_MINUTES} minutes.
       </p>
 
-      <p style="color:#888;">If you did not request this, ignore this email.</p>
+      <p style="color:#888;">
+        If you did not request this, ignore this email.
+      </p>
     `)
   );
 }
 
+// ============================================
 // SIGNUP
+// ============================================
+
 router.post("/signup", async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -283,7 +396,8 @@ router.post("/signup", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Enter a valid name, email and password of at least 8 characters",
+        message:
+          "Enter a valid name, email and password of at least 8 characters",
       });
     }
 
@@ -331,7 +445,11 @@ router.post("/signup", async (req, res) => {
     );
 
     try {
-      await sendOtpEmail(normalizedEmail, name.trim(), otp);
+      await sendOtpEmail(
+        normalizedEmail,
+        name.trim(),
+        otp
+      );
     } catch (error) {
       await db.execute(
         "DELETE FROM pending_signups WHERE email = ?",
@@ -342,7 +460,8 @@ router.post("/signup", async (req, res) => {
 
       return res.status(500).json({
         success: false,
-        message: "Unable to send verification email. Please try again.",
+        message:
+          "Unable to send verification email. Please try again.",
       });
     }
 
@@ -360,7 +479,10 @@ router.post("/signup", async (req, res) => {
   }
 });
 
+// ============================================
 // VERIFY SIGNUP OTP
+// ============================================
+
 router.post("/verify-otp", async (req, res) => {
   try {
     const { email, otp } = req.body;
@@ -388,7 +510,8 @@ router.post("/verify-otp", async (req, res) => {
     if (!pendingRows.length) {
       return res.status(404).json({
         success: false,
-        message: "Signup request not found. Please sign up again.",
+        message:
+          "Signup request not found. Please sign up again.",
       });
     }
 
@@ -397,7 +520,8 @@ router.post("/verify-otp", async (req, res) => {
     if (Number(pending.attempts) >= MAX_OTP_ATTEMPTS) {
       return res.status(429).json({
         success: false,
-        message: "Too many incorrect attempts. Please request a new OTP.",
+        message:
+          "Too many incorrect attempts. Please request a new OTP.",
       });
     }
 
@@ -411,7 +535,8 @@ router.post("/verify-otp", async (req, res) => {
     if (!expiryRows.length) {
       return res.status(400).json({
         success: false,
-        message: "OTP has expired. Please request a new OTP.",
+        message:
+          "OTP has expired. Please request a new OTP.",
       });
     }
 
@@ -466,7 +591,11 @@ router.post("/verify-otp", async (req, res) => {
     let welcomeEmailSent = false;
 
     try {
-      await sendWelcomeEmail(normalizedEmail, pending.name);
+      await sendWelcomeEmail(
+        normalizedEmail,
+        pending.name
+      );
+
       welcomeEmailSent = true;
     } catch (error) {
       console.error("Welcome email failed:", error);
@@ -497,7 +626,10 @@ router.post("/verify-otp", async (req, res) => {
   }
 });
 
+// ============================================
 // RESEND SIGNUP OTP
+// ============================================
+
 router.post("/resend-otp", async (req, res) => {
   try {
     const { email } = req.body;
@@ -523,18 +655,23 @@ router.post("/resend-otp", async (req, res) => {
     if (!rows.length) {
       return res.status(404).json({
         success: false,
-        message: "Signup request not found. Please sign up again.",
+        message:
+          "Signup request not found. Please sign up again.",
       });
     }
 
     const pending = rows[0];
 
-    const secondsSinceSent = Number(pending.seconds_since_sent);
+    const secondsSinceSent = Number(
+      pending.seconds_since_sent
+    );
 
     if (secondsSinceSent < OTP_RESEND_SECONDS) {
       return res.status(429).json({
         success: false,
-        message: `Please wait ${OTP_RESEND_SECONDS - secondsSinceSent} seconds before requesting another OTP.`,
+        message: `Please wait ${
+          OTP_RESEND_SECONDS - secondsSinceSent
+        } seconds before requesting another OTP.`,
       });
     }
 
@@ -556,13 +693,18 @@ router.post("/resend-otp", async (req, res) => {
     );
 
     try {
-      await sendOtpEmail(normalizedEmail, pending.name, otp);
+      await sendOtpEmail(
+        normalizedEmail,
+        pending.name,
+        otp
+      );
     } catch (error) {
       console.error("Resend OTP email error:", error);
 
       return res.status(500).json({
         success: false,
-        message: "Unable to resend OTP. Please try again.",
+        message:
+          "Unable to resend OTP. Please try again.",
       });
     }
 
@@ -580,7 +722,10 @@ router.post("/resend-otp", async (req, res) => {
   }
 });
 
+// ============================================
 // FORGOT PASSWORD
+// ============================================
+
 router.post("/forgot-password", async (req, res) => {
   try {
     const { email } = req.body;
@@ -605,7 +750,8 @@ router.post("/forgot-password", async (req, res) => {
     if (!users.length) {
       return res.json({
         success: true,
-        message: "If this email is registered, a reset OTP has been sent.",
+        message:
+          "If this email is registered, a reset OTP has been sent.",
       });
     }
 
@@ -619,11 +765,15 @@ router.post("/forgot-password", async (req, res) => {
 
     if (
       existing.length &&
-      Number(existing[0].seconds_since_sent) < OTP_RESEND_SECONDS
+      Number(existing[0].seconds_since_sent) <
+        OTP_RESEND_SECONDS
     ) {
       return res.status(429).json({
         success: false,
-        message: `Please wait ${OTP_RESEND_SECONDS - Number(existing[0].seconds_since_sent)} seconds before trying again.`,
+        message: `Please wait ${
+          OTP_RESEND_SECONDS -
+          Number(existing[0].seconds_since_sent)
+        } seconds before trying again.`,
       });
     }
 
@@ -658,17 +808,22 @@ router.post("/forgot-password", async (req, res) => {
         [normalizedEmail]
       );
 
-      console.error("Forgot password email error:", error);
+      console.error(
+        "Forgot password email error:",
+        error
+      );
 
       return res.status(500).json({
         success: false,
-        message: "Unable to send password reset OTP",
+        message:
+          "Unable to send password reset OTP",
       });
     }
 
     return res.json({
       success: true,
-      message: "If this email is registered, a reset OTP has been sent.",
+      message:
+        "If this email is registered, a reset OTP has been sent.",
     });
   } catch (error) {
     console.error("Forgot password error:", error);
@@ -680,7 +835,10 @@ router.post("/forgot-password", async (req, res) => {
   }
 });
 
+// ============================================
 // VERIFY PASSWORD RESET OTP
+// ============================================
+
 router.post("/verify-reset-otp", async (req, res) => {
   try {
     const { email, otp } = req.body;
@@ -708,16 +866,21 @@ router.post("/verify-reset-otp", async (req, res) => {
     if (!rows.length) {
       return res.status(400).json({
         success: false,
-        message: "OTP expired or not found. Request a new OTP.",
+        message:
+          "OTP expired or not found. Request a new OTP.",
       });
     }
 
     const resetRecord = rows[0];
 
-    if (Number(resetRecord.attempts) >= MAX_OTP_ATTEMPTS) {
+    if (
+      Number(resetRecord.attempts) >=
+      MAX_OTP_ATTEMPTS
+    ) {
       return res.status(429).json({
         success: false,
-        message: "Too many incorrect attempts. Request a new OTP.",
+        message:
+          "Too many incorrect attempts. Request a new OTP.",
       });
     }
 
@@ -761,7 +924,10 @@ router.post("/verify-reset-otp", async (req, res) => {
       resetToken,
     });
   } catch (error) {
-    console.error("Reset OTP verification error:", error);
+    console.error(
+      "Reset OTP verification error:",
+      error
+    );
 
     return res.status(500).json({
       success: false,
@@ -770,7 +936,10 @@ router.post("/verify-reset-otp", async (req, res) => {
   }
 });
 
+// ============================================
 // RESET PASSWORD
+// ============================================
+
 router.post("/reset-password", async (req, res) => {
   try {
     const { resetToken, newPassword } = req.body;
@@ -782,7 +951,8 @@ router.post("/reset-password", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "A valid reset token and password of at least 8 characters are required",
+        message:
+          "A valid reset token and password of at least 8 characters are required",
       });
     }
 
@@ -795,11 +965,15 @@ router.post("/reset-password", async (req, res) => {
     let decoded: jwt.JwtPayload;
 
     try {
-      decoded = jwt.verify(resetToken, secret) as jwt.JwtPayload;
+      decoded = jwt.verify(
+        resetToken,
+        secret
+      ) as jwt.JwtPayload;
     } catch {
       return res.status(400).json({
         success: false,
-        message: "Reset session expired. Please start again.",
+        message:
+          "Reset session expired. Please start again.",
       });
     }
 
@@ -809,7 +983,8 @@ router.post("/reset-password", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Invalid password reset session",
+        message:
+          "Invalid password reset session",
       });
     }
 
@@ -825,11 +1000,15 @@ router.post("/reset-password", async (req, res) => {
     if (!rows.length) {
       return res.status(400).json({
         success: false,
-        message: "Reset request expired. Please start again.",
+        message:
+          "Reset request expired. Please start again.",
       });
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const passwordHash = await bcrypt.hash(
+      newPassword,
+      12
+    );
 
     await db.execute(
       "UPDATE users SET password_hash = ? WHERE email = ?",
@@ -843,7 +1022,8 @@ router.post("/reset-password", async (req, res) => {
 
     return res.json({
       success: true,
-      message: "Password reset successfully. You can now login.",
+      message:
+        "Password reset successfully. You can now login.",
     });
   } catch (error) {
     console.error("Password reset error:", error);
@@ -855,7 +1035,10 @@ router.post("/reset-password", async (req, res) => {
   }
 });
 
+// ============================================
 // LOGIN
+// ============================================
+
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -923,7 +1106,10 @@ router.post("/login", async (req, res) => {
   }
 });
 
+// ============================================
 // CURRENT LOGGED-IN USER
+// ============================================
+
 router.get("/me", authMiddleware, async (_req, res) => {
   try {
     const userId = Number(res.locals.userId);
