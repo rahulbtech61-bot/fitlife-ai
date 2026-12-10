@@ -1,7 +1,7 @@
 ﻿
 "use client";
-import { apiFetch } from "@/lib/api";
 
+import { apiFetch } from "@/lib/api";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -46,14 +46,13 @@ export default function BodyAnalysisPage() {
   useEffect(() => {
     const fetchAnalysis = async () => {
       try {
-        const response = await apiFetch(
-          "http://localhost:5000/api/body-analysis"
-        );
-
+        const response = await apiFetch("/body-analysis");
         const data = await response.json();
 
         if (!response.ok || !data.success) {
-          throw new Error(data.message || "Unable to load body analysis");
+          throw new Error(
+            data.message || "Unable to load body analysis"
+          );
         }
 
         setProfile(data.profile);
@@ -67,7 +66,7 @@ export default function BodyAnalysisPage() {
       }
     };
 
-    fetchAnalysis();
+    void fetchAnalysis();
   }, []);
 
   if (!loaded) {
@@ -89,7 +88,9 @@ export default function BodyAnalysisPage() {
           </div>
 
           <h1 className="mt-5 text-2xl font-bold text-white">
-            {error.includes("Profile") ? "Profile required" : "Analysis unavailable"}
+            {error.includes("Profile")
+              ? "Profile required"
+              : "Analysis unavailable"}
           </h1>
 
           <p className="mt-2 text-sm leading-6 text-zinc-400">
@@ -219,8 +220,8 @@ export default function BodyAnalysisPage() {
               </div>
               <div className="mt-2 grid grid-cols-4 text-center text-[10px] text-zinc-500">
                 <span>Below 18.5</span>
-                <span>18.5â€“24.9</span>
-                <span>25â€“29.9</span>
+                <span>18.5–24.9</span>
+                <span>25–29.9</span>
                 <span>30+</span>
               </div>
             </div>
@@ -450,6 +451,3 @@ function NutritionCard({
 function LeafIcon(props: React.ComponentProps<"svg">) {
   return <Activity {...props} />;
 }
-
-
-

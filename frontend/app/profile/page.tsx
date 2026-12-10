@@ -1,7 +1,7 @@
 ﻿
 "use client";
-import { apiFetch } from "@/lib/api";
 
+import { apiFetch } from "@/lib/api";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-const API_URL = "http://localhost:5000/api/profiles";
+const API_URL = "/profiles";
 
 type ProfileForm = {
   name: string;
@@ -57,7 +57,10 @@ export default function ProfilePage() {
           const localProfile = localStorage.getItem("fitlife-profile");
 
           if (localProfile) {
-            setForm({ ...initialForm, ...JSON.parse(localProfile) });
+            setForm({
+              ...initialForm,
+              ...JSON.parse(localProfile),
+            });
           }
           return;
         }
@@ -68,6 +71,10 @@ export default function ProfilePage() {
 
         const data = await response.json();
         const profile = data.profile;
+
+        if (!profile) {
+          throw new Error("Profile data not found");
+        }
 
         setForm({
           name: profile.name || "",
@@ -87,11 +94,14 @@ export default function ProfilePage() {
       }
     }
 
-    loadProfile();
+    void loadProfile();
   }, []);
 
   function updateField(field: string, value: string) {
-    setForm((previous) => ({ ...previous, [field]: value }));
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
     setSaved(false);
     setError("");
   }
@@ -303,9 +313,9 @@ export default function ProfilePage() {
               <div className="space-y-3">
                 {[
                   ["sedentary", "Sedentary", "Little or no exercise"],
-                  ["light", "Lightly active", "Exercise 1â€“3 days per week"],
-                  ["moderate", "Moderately active", "Exercise 3â€“5 days per week"],
-                  ["active", "Very active", "Exercise 6â€“7 days per week"],
+                  ["light", "Lightly active", "Exercise 1–3 days per week"],
+                  ["moderate", "Moderately active", "Exercise 3–5 days per week"],
+                  ["active", "Very active", "Exercise 6–7 days per week"],
                 ].map(([value, title, description]) => (
                   <label
                     key={value}
@@ -415,7 +425,7 @@ export default function ProfilePage() {
             <button
               type="submit"
               disabled={form.goals.length === 0 || saving}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3FF12] px-5 py-4 text-sm font-bold text-white shadow-lg shadow-emerald-600/15 transition hover:bg-[#A3FF12] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3FF12] px-5 py-4 text-sm font-bold text-black shadow-lg shadow-emerald-600/15 transition hover:bg-[#8de000] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? "Saving profile..." : "Save my profile"}
               {!saving && <ArrowRight size={18} />}
@@ -444,5 +454,3 @@ export default function ProfilePage() {
     </main>
   );
 }
-
-
