@@ -1,8 +1,8 @@
+
 import { Router } from "express";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import nodemailer from "nodemailer";
 import { randomInt } from "crypto";
 import db from "../config/db";
 import authMiddleware from "../middleware/authMiddleware";
@@ -22,13 +22,14 @@ interface PendingSignup extends RowDataPacket {
   expires_at: Date | string;
   attempts: number;
   last_sent_at: Date | string;
+  seconds_since_sent?: number;
 }
 
 function createToken(userId: number) {
   const secret = process.env.JWT_SECRET;
 
   if (!secret) {
-    throw new Error("JWT_SECRET is missing from .env");
+    throw new Error("JWT_SECRET is missing");
   }
 
   return jwt.sign({ userId }, secret, {
@@ -36,159 +37,237 @@ function createToken(userId: number) {
   });
 }
 
-// SEND OTP EMAIL
-async function sendOtpEmail(email: string, name: string, otp: string) {
-  const emailUser = process.env.EMAIL_USER;
-  const emailPassword = process.env.EMAIL_APP_PASSWORD?.replace(/\s/g, "");
+function safeText(value: string) {
+  return value.replace(/[&<>"']/g, (char) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
 
-  if (!emailUser || !emailPassword) {
-    throw new Error("Email configuration is missing from .env");
-  }
-
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: emailUser,
-      pass: emailPassword,
-    },
-  });
-
-  const safeName = name.replace(/[&<>"']/g, "");
-
-  await transporter.sendMail({
-    from: `"FitLife AI" <${emailUser}>`,
-    to: email,
-    subject: "Your FitLife AI verification code",
-    text: `Hello ${safeName},
-
-Your FitLife AI email verification code is ${otp}.
-
-This code expires in ${OTP_EXPIRY_MINUTES} minutes.
-
-If you did not request this code, please ignore this email.
-
-FitLife AI | Powered by FitBytes.ai`,
-    html: `
-      <div style="font-family:Arial,sans-serif;background:#090909;color:#ffffff;padding:30px;border-radius:12px;max-width:500px;margin:auto;">
-        <h1 style="color:#A3FF12;">FitLife AI</h1>
-        <h2>Email Verification</h2>
-        <p>Hello ${safeName},</p>
-        <p>Use this code to verify your email address:</p>
-        <div style="background:#1b1b1b;padding:20px;text-align:center;border-radius:10px;">
-          <h1 style="color:#A3FF12;letter-spacing:8px;">${otp}</h1>
-        </div>
-        <p>This code expires in ${OTP_EXPIRY_MINUTES} minutes.</p>
-        <p style="color:#aaaaaa;">If you did not request this code, ignore this email.</p>
-        <p style="color:#A3FF12;">Powered by FitBytes.ai</p>
-      </div>
-    `,
+    return entities[char];
   });
 }
 
-// SEND WELCOME EMAIL AFTER SUCCESSFUL SIGNUP
-async function sendWelcomeEmail(email: string, name: string) {
-  const emailUser = process.env.EMAIL_USER;
-  const emailPassword = process.env.EMAIL_APP_PASSWORD?.replace(/\s/g, "");
+// RESEND EMAIL SERVICE
+async function sendResendEmail(
+  email: string,
+  subject: string,
+  text: string,
+  html: string
+) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.RESEND_FROM_EMAIL;
 
-  if (!emailUser || !emailPassword) {
-    throw new Error("Email configuration is missing from .env");
+  if (!apiKey || !fromEmail) {
+    throw new Error("Resend email configuration is missing");
   }
 
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: emailUser,
-      pass: emailPassword,
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
     },
+    body: JSON.stringify({
+      from: fromEmail,
+      to: [email],
+      subject,
+      text,
+      html,
+    }),
   });
 
-  const safeName = name.replace(/[&<>"']/g, "");
+  const result = await response.json();
+
+  if (!response.ok) {
+    console.error("Resend API error:", result);
+
+    throw new Error(
+      result.message || `Resend failed: ${response.status}`
+    );
+  }
+
+  return result;
+}
+
+// COMMON EMAIL DESIGN
+function emailLayout(content: string) {
+  return `
+    <div style="margin:0;padding:30px 12px;background:#090909;font-family:Arial,sans-serif;color:#ffffff;">
+      <div style="max-width:560px;margin:auto;background:#141414;border:1px solid #292929;border-radius:18px;overflow:hidden;">
+        <div style="padding:28px;text-align:center;background:#101010;">
+          <div style="display:inline-block;padding:10px 18px;border-radius:12px;background:#A3FF12;color:#090909;font-size:23px;font-weight:800;">
+            FitLife AI
+          </div>
+          <p style="color:#A3FF12;font-size:11px;letter-spacing:3px;font-weight:bold;">
+            POWERED BY FITBYTES.AI
+          </p>
+        </div>
+
+        <div style="padding:30px 26px;">
+          ${content}
+        </div>
+
+        <div style="padding:18px;text-align:center;border-top:1px solid #292929;color:#888;font-size:12px;">
+          FitLife AI · Powered by FitBytes.ai
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// SEND SIGNUP OTP
+async function sendOtpEmail(
+  email: string,
+  name: string,
+  otp: string
+) {
+  const safeName = safeText(name);
+
+  await sendResendEmail(
+    email,
+    "Your FitLife AI verification code",
+    `Hello ${name},
+
+Your verification OTP is ${otp}.
+
+This code expires in ${OTP_EXPIRY_MINUTES} minutes.
+
+FitLife AI | Powered by FitBytes.ai`,
+    emailLayout(`
+      <h2 style="color:#A3FF12;text-align:center;">Email Verification</h2>
+
+      <p>Hello ${safeName},</p>
+
+      <p>Use this code to verify your email address:</p>
+
+      <div style="background:#202020;padding:20px;text-align:center;border-radius:12px;">
+        <h1 style="color:#A3FF12;letter-spacing:9px;font-size:34px;">
+          ${otp}
+        </h1>
+      </div>
+
+      <p style="color:#bbbbbb;">
+        This code expires in ${OTP_EXPIRY_MINUTES} minutes.
+      </p>
+
+      <p style="color:#888;">If you did not request this code, ignore this email.</p>
+    `)
+  );
+}
+
+// SEND WELCOME EMAIL
+async function sendWelcomeEmail(
+  email: string,
+  name: string
+) {
+  const safeName = safeText(name);
+
   const frontendUrl = (
     process.env.FRONTEND_URL || "http://localhost:3000"
   ).replace(/\/$/, "");
 
-  await transporter.sendMail({
-    from: `"FitLife AI" <${emailUser}>`,
-    to: email,
-    subject: "Congratulations! Welcome to FitLife AI 🎉",
-    text: `Hi ${safeName},
+  await sendResendEmail(
+    email,
+    "Congratulations! Welcome to FitLife AI 🎉",
+    `Hi ${name},
 
-Congratulations! Your FitLife AI account has been created successfully and your email address is verified.
+Congratulations! Your FitLife AI account has been created successfully and your email is verified.
 
-Your wellness journey starts now. Complete your profile to get your personalised fitness, nutrition and wellness plan.
+Your wellness journey starts now.
+
+Complete your profile to get your personalised fitness, nutrition and wellness plan.
 
 Thank you for joining FitLife AI.
 
-FitLife AI | Powered by FitBytes.ai
-${frontendUrl}`,
-    html: `
-      <div style="margin:0;padding:32px 12px;background:#090909;font-family:Arial,Helvetica,sans-serif;color:#ffffff;">
-        <div style="max-width:560px;margin:0 auto;background:#141414;border:1px solid #292929;border-radius:18px;overflow:hidden;">
+${frontendUrl}
 
-          <div style="padding:30px 28px;text-align:center;background:#101010;">
-            <div style="display:inline-block;padding:10px 18px;border-radius:12px;background:#A3FF12;color:#090909;font-size:22px;font-weight:800;letter-spacing:.3px;">
-              FitLife AI
-            </div>
-            <p style="margin:12px 0 0;color:#A3FF12;font-size:11px;font-weight:bold;letter-spacing:3px;">
-              POWERED BY FITBYTES.AI
-            </p>
-          </div>
-
-          <div style="padding:30px 28px;">
-
-            <div style="width:64px;height:64px;line-height:64px;margin:0 auto 18px;border-radius:50%;background:#A3FF1218;border:1px solid #A3FF1260;text-align:center;color:#A3FF12;font-size:32px;">
-              ✓
-            </div>
-
-            <h1 style="margin:0 0 14px;text-align:center;color:#A3FF12;font-size:27px;">
-              Congratulations!
-            </h1>
-
-            <p style="margin:0 0 14px;color:#ffffff;font-size:16px;">
-              Hi ${safeName},
-            </p>
-
-            <p style="margin:0 0 14px;color:#dddddd;font-size:15px;line-height:1.7;">
-              Your email has been verified and your
-              <strong style="color:#A3FF12;">FitLife AI account is ready!</strong>
-            </p>
-
-            <p style="margin:0 0 24px;color:#bbbbbb;font-size:15px;line-height:1.7;">
-              Your wellness journey starts here. Complete your profile to get your personalised fitness, nutrition and wellness plan.
-            </p>
-
-            <div style="padding:18px;border-radius:12px;background:#202020;border:1px solid #303030;">
-              <p style="margin:0 0 8px;color:#A3FF12;font-size:14px;font-weight:bold;">
-                Your next step
-              </p>
-              <p style="margin:0;color:#dddddd;font-size:14px;line-height:1.6;">
-                Add your age, height, weight, activity level and goals to get started.
-              </p>
-            </div>
-
-            <p style="margin:26px 0 0;text-align:center;">
-              <a href="${frontendUrl}" style="display:inline-block;padding:13px 24px;border-radius:10px;background:#A3FF12;color:#090909;text-decoration:none;font-weight:bold;">
-                Open FitLife AI
-              </a>
-            </p>
-
-            <p style="margin:28px 0 0;color:#777777;font-size:12px;line-height:1.6;text-align:center;">
-              If you did not create this account, please contact us and secure your email account.
-            </p>
-
-          </div>
-
-          <div style="padding:18px;text-align:center;border-top:1px solid #292929;color:#888888;font-size:12px;">
-            FitLife AI · Powered by FitBytes.ai
-          </div>
-
+FitLife AI | Powered by FitBytes.ai`,
+    emailLayout(`
+      <div style="text-align:center;">
+        <div style="width:64px;height:64px;line-height:64px;margin:auto;border-radius:50%;background:#1b260e;border:1px solid #A3FF1260;color:#A3FF12;font-size:32px;">
+          ✓
         </div>
+
+        <h1 style="color:#A3FF12;font-size:28px;">
+          Congratulations!
+        </h1>
       </div>
-    `,
-  });
+
+      <p>Hi ${safeName},</p>
+
+      <p style="color:#dddddd;line-height:1.7;">
+        Your email has been verified and your
+        <strong style="color:#A3FF12;">FitLife AI account is ready!</strong>
+      </p>
+
+      <p style="color:#bbbbbb;line-height:1.7;">
+        Your wellness journey starts here. Complete your profile to get your personalised fitness, nutrition and wellness plan.
+      </p>
+
+      <div style="padding:18px;border-radius:12px;background:#202020;border:1px solid #303030;">
+        <p style="color:#A3FF12;font-weight:bold;">Your next step</p>
+        <p style="color:#dddddd;line-height:1.6;">
+          Add your age, height, weight, activity level and fitness goals.
+        </p>
+      </div>
+
+      <p style="text-align:center;margin-top:28px;">
+        <a href="${frontendUrl}"
+          style="display:inline-block;padding:14px 25px;border-radius:10px;background:#A3FF12;color:#090909;text-decoration:none;font-weight:bold;">
+          Open FitLife AI
+        </a>
+      </p>
+    `)
+  );
 }
 
-// SIGNUP: CREATE PENDING ACCOUNT AND SEND OTP
+// SEND PASSWORD RESET OTP
+async function sendPasswordResetEmail(
+  email: string,
+  name: string,
+  otp: string
+) {
+  const safeName = safeText(name);
+
+  await sendResendEmail(
+    email,
+    "FitLife AI Password Reset OTP",
+    `Hello ${name},
+
+Your password reset OTP is ${otp}.
+
+This code expires in ${OTP_EXPIRY_MINUTES} minutes.
+
+If you did not request this, ignore this email.
+
+FitLife AI | Powered by FitBytes.ai`,
+    emailLayout(`
+      <h2 style="color:#A3FF12;text-align:center;">Password Reset</h2>
+
+      <p>Hello ${safeName},</p>
+
+      <p>Use this OTP to reset your password:</p>
+
+      <div style="background:#202020;padding:20px;text-align:center;border-radius:12px;">
+        <h1 style="color:#A3FF12;letter-spacing:9px;font-size:34px;">
+          ${otp}
+        </h1>
+      </div>
+
+      <p style="color:#bbbbbb;">
+        This code expires in ${OTP_EXPIRY_MINUTES} minutes.
+      </p>
+
+      <p style="color:#888;">If you did not request this, ignore this email.</p>
+    `)
+  );
+}
+
+// SIGNUP
 router.post("/signup", async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -204,8 +283,7 @@ router.post("/signup", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Enter a valid name, email and password of at least 8 characters",
+        message: "Enter a valid name, email and password of at least 8 characters",
       });
     }
 
@@ -216,7 +294,7 @@ router.post("/signup", async (req, res) => {
       [normalizedEmail]
     );
 
-    if (existing.length > 0) {
+    if (existing.length) {
       return res.status(409).json({
         success: false,
         message: "An account with this email already exists",
@@ -224,6 +302,7 @@ router.post("/signup", async (req, res) => {
     }
 
     const otp = randomInt(100000, 1000000).toString();
+
     const passwordHash = await bcrypt.hash(password, 12);
     const otpHash = await bcrypt.hash(otp, 10);
 
@@ -253,18 +332,17 @@ router.post("/signup", async (req, res) => {
 
     try {
       await sendOtpEmail(normalizedEmail, name.trim(), otp);
-    } catch (emailError) {
+    } catch (error) {
       await db.execute(
         "DELETE FROM pending_signups WHERE email = ?",
         [normalizedEmail]
       );
 
-      console.error("OTP email sending failed:", emailError);
+      console.error("Signup OTP email error:", error);
 
       return res.status(500).json({
         success: false,
-        message:
-          "Unable to send verification email. Please check email configuration and try again.",
+        message: "Unable to send verification email. Please try again.",
       });
     }
 
@@ -282,7 +360,7 @@ router.post("/signup", async (req, res) => {
   }
 });
 
-// VERIFY OTP: CREATE ACCOUNT AFTER SUCCESSFUL VERIFICATION
+// VERIFY SIGNUP OTP
 router.post("/verify-otp", async (req, res) => {
   try {
     const { email, otp } = req.body;
@@ -301,8 +379,7 @@ router.post("/verify-otp", async (req, res) => {
     const normalizedEmail = email.trim().toLowerCase();
 
     const [pendingRows] = await db.query<PendingSignup[]>(
-      `SELECT *
-       FROM pending_signups
+      `SELECT * FROM pending_signups
        WHERE email = ?
        LIMIT 1`,
       [normalizedEmail]
@@ -317,7 +394,7 @@ router.post("/verify-otp", async (req, res) => {
 
     const pending = pendingRows[0];
 
-    if (pending.attempts >= MAX_OTP_ATTEMPTS) {
+    if (Number(pending.attempts) >= MAX_OTP_ATTEMPTS) {
       return res.status(429).json({
         success: false,
         message: "Too many incorrect attempts. Please request a new OTP.",
@@ -338,9 +415,12 @@ router.post("/verify-otp", async (req, res) => {
       });
     }
 
-    const otpMatch = await bcrypt.compare(otp, pending.otp_hash);
+    const matched = await bcrypt.compare(
+      otp,
+      pending.otp_hash
+    );
 
-    if (!otpMatch) {
+    if (!matched) {
       await db.execute(
         `UPDATE pending_signups
          SET attempts = attempts + 1
@@ -366,7 +446,7 @@ router.post("/verify-otp", async (req, res) => {
 
     const userId = result.insertId;
 
-    // PRESERVE LEGACY UNASSIGNED PROFILE MIGRATION
+    // PRESERVE LEGACY PROFILE MIGRATION
     if (userId === 1) {
       await db.query(
         `UPDATE profiles
@@ -383,14 +463,13 @@ router.post("/verify-otp", async (req, res) => {
       [normalizedEmail]
     );
 
-    // SEND WELCOME EMAIL AFTER ACCOUNT CREATION
     let welcomeEmailSent = false;
 
     try {
       await sendWelcomeEmail(normalizedEmail, pending.name);
       welcomeEmailSent = true;
-    } catch (emailError) {
-      console.error("Welcome email sending failed:", emailError);
+    } catch (error) {
+      console.error("Welcome email failed:", error);
     }
 
     const token = createToken(userId);
@@ -398,8 +477,8 @@ router.post("/verify-otp", async (req, res) => {
     return res.status(201).json({
       success: true,
       message: welcomeEmailSent
-        ? "Congratulations! Your account is created and a welcome email has been sent."
-        : "Congratulations! Your account is created, but the welcome email could not be sent. Please check the backend email configuration.",
+        ? "Congratulations! Your account is created and welcome email has been sent."
+        : "Account created successfully, but welcome email could not be sent.",
       welcomeEmailSent,
       token,
       user: {
@@ -418,7 +497,7 @@ router.post("/verify-otp", async (req, res) => {
   }
 });
 
-// RESEND OTP
+// RESEND SIGNUP OTP
 router.post("/resend-otp", async (req, res) => {
   try {
     const { email } = req.body;
@@ -432,7 +511,7 @@ router.post("/resend-otp", async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    const [pendingRows] = await db.query<PendingSignup[]>(
+    const [rows] = await db.query<PendingSignup[]>(
       `SELECT *,
         TIMESTAMPDIFF(SECOND, last_sent_at, NOW()) AS seconds_since_sent
        FROM pending_signups
@@ -441,29 +520,21 @@ router.post("/resend-otp", async (req, res) => {
       [normalizedEmail]
     );
 
-    if (!pendingRows.length) {
+    if (!rows.length) {
       return res.status(404).json({
         success: false,
         message: "Signup request not found. Please sign up again.",
       });
     }
 
-    const pending = pendingRows[0];
+    const pending = rows[0];
 
-    const secondsSinceSent = Number(
-      (
-        pending as PendingSignup & {
-          seconds_since_sent: number;
-        }
-      ).seconds_since_sent
-    );
+    const secondsSinceSent = Number(pending.seconds_since_sent);
 
     if (secondsSinceSent < OTP_RESEND_SECONDS) {
       return res.status(429).json({
         success: false,
-        message: `Please wait ${
-          OTP_RESEND_SECONDS - secondsSinceSent
-        } seconds before requesting another OTP.`,
+        message: `Please wait ${OTP_RESEND_SECONDS - secondsSinceSent} seconds before requesting another OTP.`,
       });
     }
 
@@ -486,8 +557,8 @@ router.post("/resend-otp", async (req, res) => {
 
     try {
       await sendOtpEmail(normalizedEmail, pending.name, otp);
-    } catch (emailError) {
-      console.error("Resend OTP email failed:", emailError);
+    } catch (error) {
+      console.error("Resend OTP email error:", error);
 
       return res.status(500).json({
         success: false,
@@ -509,7 +580,7 @@ router.post("/resend-otp", async (req, res) => {
   }
 });
 
-// FORGOT PASSWORD: SEND OTP TO REGISTERED EMAIL
+// FORGOT PASSWORD
 router.post("/forgot-password", async (req, res) => {
   try {
     const { email } = req.body;
@@ -531,7 +602,6 @@ router.post("/forgot-password", async (req, res) => {
       [normalizedEmail]
     );
 
-    // SAME RESPONSE FOR REGISTERED AND UNREGISTERED EMAILS
     if (!users.length) {
       return res.json({
         success: true,
@@ -541,7 +611,9 @@ router.post("/forgot-password", async (req, res) => {
 
     const [existing] = await db.query<RowDataPacket[]>(
       `SELECT TIMESTAMPDIFF(SECOND, last_sent_at, NOW()) AS seconds_since_sent
-       FROM password_reset_otps WHERE email = ? LIMIT 1`,
+       FROM password_reset_otps
+       WHERE email = ?
+       LIMIT 1`,
       [normalizedEmail]
     );
 
@@ -551,10 +623,7 @@ router.post("/forgot-password", async (req, res) => {
     ) {
       return res.status(429).json({
         success: false,
-        message: `Please wait ${
-          OTP_RESEND_SECONDS -
-          Number(existing[0].seconds_since_sent)
-        } seconds before trying again.`,
+        message: `Please wait ${OTP_RESEND_SECONDS - Number(existing[0].seconds_since_sent)} seconds before trying again.`,
       });
     }
 
@@ -578,56 +647,23 @@ router.post("/forgot-password", async (req, res) => {
     );
 
     try {
-      const emailUser = process.env.EMAIL_USER;
-      const emailPassword =
-        process.env.EMAIL_APP_PASSWORD?.replace(/\s/g, "");
-
-      if (!emailUser || !emailPassword) {
-        throw new Error("Email configuration missing");
-      }
-
-      const transporter = nodemailer.createTransport({
-        service: "gmail",
-        auth: {
-          user: emailUser,
-          pass: emailPassword,
-        },
-      });
-
-      const safeName = String(users[0].name).replace(/[&<>"']/g, "");
-
-      await transporter.sendMail({
-        from: `"FitLife AI" <${emailUser}>`,
-        to: normalizedEmail,
-        subject: "FitLife AI Password Reset OTP",
-        text: `Hello ${safeName},
-
-Your password reset OTP is ${otp}.
-
-This code expires in ${OTP_EXPIRY_MINUTES} minutes.
-
-If you did not request this, please ignore this email.
-
-FitLife AI | Powered by FitBytes.ai`,
-        html: `
-          <div style="font-family:Arial;background:#090909;color:white;padding:30px;border-radius:12px;">
-            <h1 style="color:#A3FF12;">FitLife AI</h1>
-            <h2>Password Reset</h2>
-            <p>Hello ${safeName},</p>
-            <p>Use this OTP to reset your password:</p>
-            <h1 style="color:#A3FF12;letter-spacing:8px;">${otp}</h1>
-            <p>This code expires in ${OTP_EXPIRY_MINUTES} minutes.</p>
-            <p>Powered by FitBytes.ai</p>
-          </div>
-        `,
-      });
-    } catch (emailError) {
+      await sendPasswordResetEmail(
+        normalizedEmail,
+        String(users[0].name),
+        otp
+      );
+    } catch (error) {
       await db.execute(
         "DELETE FROM password_reset_otps WHERE email = ?",
         [normalizedEmail]
       );
 
-      throw emailError;
+      console.error("Forgot password email error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to send password reset OTP",
+      });
     }
 
     return res.json({
@@ -716,9 +752,7 @@ router.post("/verify-reset-otp", async (req, res) => {
         purpose: "password_reset",
       },
       secret,
-      {
-        expiresIn: "10m",
-      }
+      { expiresIn: "10m" }
     );
 
     return res.json({
@@ -748,8 +782,7 @@ router.post("/reset-password", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "A valid reset token and password of at least 8 characters are required",
+        message: "A valid reset token and password of at least 8 characters are required",
       });
     }
 
