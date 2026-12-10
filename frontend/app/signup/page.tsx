@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -19,10 +19,6 @@ import {
   UserRound,
   Weight,
 } from "lucide-react";
-
-const API = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/$/, "");
 
 const GOALS = [
   "Weight loss",
@@ -159,7 +155,7 @@ export default function SignupPage() {
     try {
       setSendingOtp(true);
 
-      const response = await fetch(`${API}/auth/signup`, {
+      const response = await apiFetch("/auth/signup", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -208,7 +204,7 @@ export default function SignupPage() {
     try {
       setVerifyingOtp(true);
 
-      const response = await fetch(`${API}/auth/verify-otp`, {
+      const response = await apiFetch("/auth/verify-otp", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -264,7 +260,7 @@ export default function SignupPage() {
     try {
       setResendingOtp(true);
 
-      const response = await fetch(`${API}/auth/resend-otp`, {
+      const response = await apiFetch("/auth/resend-otp", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -1,16 +1,12 @@
-﻿
 "use client";
 
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
 import {
   HeartPulse, Mail, Lock, ArrowRight, Eye, EyeOff,
 } from "lucide-react";
-
-const API = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/$/, "");
 
 export default function LoginPage() {
   const router = useRouter();
@@ -27,7 +23,7 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const response = await fetch(`${API}/auth/login`, {
+      const response = await apiFetch("/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim(), password }),

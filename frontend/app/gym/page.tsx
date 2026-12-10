@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { apiFetch } from "@/lib/api";
 
 import { useEffect, useMemo, useState } from "react";
@@ -26,7 +26,7 @@ import {
   Utensils,
 } from "lucide-react";
 
-const API = "http://localhost:5000/api/workouts";
+const API = "/workouts";
 const EXERCISE_IMAGES: Record<string, string> = {
   "Push-ups": "/images/gym/push-ups.png",
   "Dumbbell Bench Press": "/images/gym/dumbbell-bench-press.png",
@@ -848,5 +848,3 @@ export default function GymPage() {
     </div>
   );
 }
-
-

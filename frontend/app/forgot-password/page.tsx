@@ -1,17 +1,13 @@
-
 "use client";
 
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
 import {
   HeartPulse, Mail, Lock, ArrowRight, ShieldCheck, Eye, EyeOff,
   CheckCircle2,
 } from "lucide-react";
-
-const API = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/$/, "");
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -35,7 +31,7 @@ export default function ForgotPasswordPage() {
     setMessage("");
 
     try {
-      const response = await fetch(`${API}/auth/forgot-password`, {
+      const response = await apiFetch("/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
@@ -63,7 +59,7 @@ export default function ForgotPasswordPage() {
     setMessage("");
 
     try {
-      const response = await fetch(`${API}/auth/verify-reset-otp`, {
+      const response = await apiFetch("/auth/verify-reset-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim(), otp }),
@@ -103,7 +99,7 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API}/auth/reset-password`, {
+      const response = await apiFetch("/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

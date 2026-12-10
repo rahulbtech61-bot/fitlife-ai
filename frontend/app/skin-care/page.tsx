@@ -1,4 +1,3 @@
-﻿
 "use client";
 import { apiFetch } from "@/lib/api";
 
@@ -26,7 +25,7 @@ import {
   Apple,
 } from "lucide-react";
 
-const API = "http://localhost:5000/api/skincare";
+const API = "/skincare";
 
 const skinTypes = [
   "Normal",
@@ -1132,5 +1131,3 @@ export default function SkinCarePage() {
     </main>
   );
 }
-
-

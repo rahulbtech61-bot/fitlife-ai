@@ -1,7 +1,7 @@
-﻿
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import DownloadWellnessPDF from "./components/DownloadWellnessPDF";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -33,8 +33,6 @@ import {
   ChartNoAxesCombined,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-
-const API = "http://localhost:5000/api";
 
 const navigation = [
   { name: "Overview", icon: LayoutDashboard, href: "/" },
@@ -204,16 +202,7 @@ function getText(
 }
 
 async function fetchApi(endpoint: string): Promise<unknown> {
-  const token = localStorage.getItem("fitlife-token");
-
-  if (!token) {
-    window.location.assign("/login");
-    throw new Error("Please login to continue.");
-  }
-
-  const response = await fetch(`${API}${endpoint}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const response = await apiFetch(endpoint);
   const text = await response.text();
 
   let data: unknown;
@@ -222,13 +211,6 @@ async function fetchApi(endpoint: string): Promise<unknown> {
     data = JSON.parse(text);
   } catch {
     throw new Error(`Invalid API response from ${endpoint}`);
-  }
-
-  if (response.status === 401) {
-    localStorage.removeItem("fitlife-token");
-    localStorage.removeItem("fitlife-user");
-    window.location.assign("/login");
-    throw new Error("Your session has expired. Please login again.");
   }
 
   if (!response.ok) {
@@ -332,9 +314,7 @@ export default function Home() {
 
     async function loadDashboard() {
       try {
-        const authResponse = await fetch(`${API}/auth/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const authResponse = await apiFetch("/auth/me");
 
         if (!authResponse.ok) {
           localStorage.removeItem("fitlife-token");
@@ -1224,13 +1204,3 @@ function PlanStatus({
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-

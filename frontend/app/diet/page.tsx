@@ -1,4 +1,3 @@
-﻿
 "use client";
 import { apiFetch } from "@/lib/api";
 
@@ -176,9 +175,9 @@ export default function DietPage() {
       try {
         const [profileResponse, analysisResponse, dietResponse] =
           await Promise.all([
-            apiFetch("http://localhost:5000/api/profiles"),
-            apiFetch("http://localhost:5000/api/body-analysis"),
-            apiFetch("http://localhost:5000/api/diet"),
+            apiFetch("/profiles"),
+            apiFetch("/body-analysis"),
+            apiFetch("/diet"),
           ]);
 
         const profileData = await profileResponse.json();
@@ -276,7 +275,7 @@ export default function DietPage() {
     setSaveMessage("");
 
     try {
-      const response = await apiFetch("http://localhost:5000/api/diet", {
+      const response = await apiFetch("/diet", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -547,5 +546,3 @@ export default function DietPage() {
     </main>
   );
 }
-
-

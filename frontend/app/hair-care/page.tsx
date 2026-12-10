@@ -1,4 +1,3 @@
-﻿
 "use client";
 import { apiFetch } from "@/lib/api";
 
@@ -27,7 +26,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 
-const API = "http://localhost:5000/api/haircare";
+const API = "/haircare";
 
 const hairTypes = ["Straight", "Wavy", "Curly", "Coily"];
 const scalpTypes = ["Normal", "Oily", "Dry", "Sensitive"];
@@ -1076,5 +1075,3 @@ export default function HairCarePage() {
     </main>
   );
 }
-
-
