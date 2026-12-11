@@ -21,23 +21,30 @@ const app = express();
 
 const allowedOrigins = [
   "http://localhost:3000",
+  "http://localhost:8081",
+  "http://127.0.0.1:8081",
+  "https://fitlife-ai-flame.vercel.app",
+
   ...(process.env.FRONTEND_URL || "")
     .split(",")
-    .map((url) => url.trim())
+    .map((url) => url.trim().replace(/\/+$/, ""))
     .filter(Boolean),
 ];
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
-  })
-);
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.error("Blocked CORS origin:", origin);
+    return callback(new Error("Not allowed by CORS"));
+  },
+  methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+
+app.use(cors(corsOptions));
 
 app.use(express.json());
 
@@ -62,12 +69,14 @@ app.get("/", (_req, res) => {
 app.get("/api/health", async (_req, res) => {
   try {
     await db.query("SELECT 1");
+
     return res.json({
       success: true,
       message: "Backend and MySQL connected successfully",
     });
   } catch (error) {
     console.error("Health check error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Database connection failed",
